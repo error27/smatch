@@ -38,6 +38,7 @@
 #include "smatch_slist.h"
 
 static int my_id;
+static int link_id;
 
 char *swap_names(const char *orig, const char *remove, const char *add)
 {
@@ -1113,6 +1114,30 @@ static bool is_self_assign(struct expression *expr)
 	return expr_equiv(expr->left, expr->right);
 }
 
+/*
+ * The state records that the left side of an assignment is an alias of a
+ * parameter expression.  It is only valid until the right side is modified.
+ * For example, in "p = dp->head; dp->head = p->next; return p;" the return
+ * value is not "$->head".  Link the right side to the left side so that a
+ * modification of the right side clears the alias.
+ */
+static void store_source_link(struct expression *expr)
+{
+	struct symbol *left_sym, *right_sym;
+	char *left_name, *right_name = NULL;
+
+	left_name = expr_to_var_sym(expr->left, &left_sym);
+	if (!left_name || !left_sym)
+		goto free;
+	right_name = expr_to_var_sym(expr->right, &right_sym);
+	if (!right_name || !right_sym)
+		goto free;
+	store_link(link_id, right_name, right_sym, left_name, left_sym);
+free:
+	free_string(left_name);
+	free_string(right_name);
+}
+
 static void match_assign(struct expression *expr)
 {
 	struct symbol *param_sym;
@@ -1147,6 +1172,7 @@ static void match_assign(struct expression *expr)
 
 set_state:
 	set_state_expr(my_id, expr->left, alloc_var_sym_state(param_name, param_sym));
+	store_source_link(expr);
 free:
 	free_string(param_name);
 }
@@ -1216,5 +1242,12 @@ void register_param_key(int id)
 	add_hook(&match_assign, ASSIGNMENT_HOOK_AFTER);
 	add_return_string_hook(return_str_hook);
 	add_modification_hook(my_id, &set_undefined);
+}
+
+void register_param_key_links(int id)
+{
+	link_id = id;
+	db_ignore_states(link_id);
+	set_up_link_functions(my_id, link_id);
 }
 
