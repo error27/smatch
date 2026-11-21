@@ -1013,6 +1013,9 @@ struct expression *strip_expr_cast(struct expression *expr, struct expression **
 	*cast = NULL;
 	ret = strip_no_cast(expr);
 	while (ret && (ret->type == EXPR_CAST || ret->type == EXPR_FORCE_CAST)) {
+		/* a cast with a parse error has no expression */
+		if (!ret->cast_expression)
+			break;
 		new = cast_expression(ret->cast_expression, ret->cast_type);
 		new->cast_expression = NULL;
 		if (!last)
