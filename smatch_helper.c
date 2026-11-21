@@ -256,7 +256,7 @@ static int __get_variable_from_expr(struct symbol **sym_ptr, char *buf,
 
 	switch (expr->type) {
 	case EXPR_DEREF: {
-		struct expression *deref;
+		struct expression *deref, *addr;
 		int op;
 
 		op = expr->op;
@@ -266,6 +266,24 @@ static int __get_variable_from_expr(struct symbol **sym_ptr, char *buf,
 		if (deref->type == EXPR_PREOP && deref->op == '*') {
 			op = '*';
 			deref = deref->unop;
+
+			/*
+			 * "(&foo)->bar" is "foo.bar".  Use the same name for
+			 * both, and regardless of how many parentheses a macro
+			 * puts around "&foo", or "(&foo)->bar" and
+			 * "((&foo))->bar" become different variables.
+			 */
+			addr = strip_parens(deref);
+			if (addr->type == EXPR_PREOP && addr->op == '&') {
+				struct expression *base;
+
+				base = strip_parens(addr->unop);
+				if (base->type == EXPR_SYMBOL ||
+				    base->type == EXPR_DEREF) {
+					op = '.';
+					deref = base;
+				}
+			}
 		}
 
 		off += __get_variable_from_expr(sym_ptr, buf, deref, off, len, complicated);
