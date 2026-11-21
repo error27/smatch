@@ -210,6 +210,14 @@ static void handle_logical(struct expression *expr, int *known_tf)
 
 	__save_pre_cond_states();
 	split_conditions(expr->right, &right_tf);
+
+	/*
+	 * If the right side does not return, as in "a || (panic(), 0)", then
+	 * "a || b" can only be true and "a && b" can only be false.
+	 */
+	if (is_unreachable())
+		right_tf = is_logical_and(expr) ? false : true;
+
 	__discard_pre_cond_states();
 
 	if (is_logical_and(expr))
@@ -484,7 +492,9 @@ static void do_condition(struct expression *expr)
 {
 	__fold_in_set_states();
 	__push_fake_cur_stree();
-	__pass_to_client(expr, CONDITION_HOOK);
+	/* the condition hooks must not resurrect a path which ended */
+	if (!is_unreachable())
+		__pass_to_client(expr, CONDITION_HOOK);
 	__fold_in_set_states();
 }
 
@@ -666,7 +676,12 @@ void __handle_logic(struct expression *expr)
 	__use_cond_states();
 	__pass_to_client(expr, WHOLE_CONDITION_HOOK);
 	pop_expression(&big_expression_stack);
-	__merge_false_states();
+	if (known_tf == true)
+		__discard_false_states();
+	else if (known_tf == false)
+		__use_false_states();
+	else
+		__merge_false_states();
 	inside_condition--;
 }
 

@@ -847,8 +847,20 @@ void __fold_in_set_states(void)
 {
 	struct stree *new_states;
 	struct sm_state *sm;
+	bool unreachable;
 
+	unreachable = is_unreachable();
 	new_states = __pop_fake_cur_stree();
+	/*
+	 * Popping the fake stree restores the states from before it was
+	 * pushed.  If the path ended in the meantime, e.g. with a call to a
+	 * noreturn function inside a condition, then keep it ended.
+	 */
+	if (unreachable) {
+		free_stree(&new_states);
+		nullify_path();
+		return;
+	}
 	FOR_EACH_SM(new_states, sm) {
 		__set_sm(sm);
 		__set_true_false_sm(sm, sm);
