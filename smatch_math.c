@@ -22,6 +22,7 @@
 #include "smatch.h"
 #include "smatch_slist.h"
 #include "smatch_extra.h"
+#include "compat/bswap.h"
 
 static bool get_rl_sval(struct expression *expr, int implied, int *recurse_cnt, struct range_list **res, sval_t *sval_res);
 static bool get_rl_internal(struct expression *expr, int implied, int *recurse_cnt, struct range_list **res);
@@ -1516,6 +1517,52 @@ static bool handle_ffs(struct expression *expr, int implied, int *recurse_cnt, s
 	return false;
 }
 
+/*
+ * A byte swapped value is only known when the argument is known exactly.
+ * Otherwise the argument's range says nothing useful about the result.
+ */
+static bool handle_bswap(struct expression *expr, int implied, int *recurse_cnt, struct range_list **res, sval_t *res_sval)
+{
+	struct expression *arg;
+	struct range_list *rl = NULL;
+	struct symbol *type;
+	sval_t sval = {};
+
+	type = get_type(expr);
+	arg = get_argument_from_call_expr(expr->args, 0);
+	if (!type || !arg)
+		return false;
+
+	if (get_rl_sval(arg, implied, recurse_cnt, &rl, &sval)) {
+		if (!sval.type && rl)
+			rl_to_sval(rl, &sval);
+		if (sval.type) {
+			sval = sval_cast(type, sval);
+			switch (type_bits(type)) {
+			case 16:
+				sval.uvalue = bswap16(sval.uvalue);
+				break;
+			case 32:
+				sval.uvalue = bswap32(sval.uvalue);
+				break;
+			case 64:
+				sval.uvalue = bswap64(sval.uvalue);
+				break;
+			default:
+				return false;
+			}
+			*res_sval = sval;
+			return true;
+		}
+	}
+
+	if (implied == RL_EXACT || implied == RL_HARD)
+		return false;
+
+	*res = alloc_whole_rl(type);
+	return true;
+}
+
 static bool handle_call_rl(struct expression *expr, int implied, int *recurse_cnt, struct range_list **res, sval_t *res_sval)
 {
 	struct range_list *rl;
@@ -1529,10 +1576,12 @@ static bool handle_call_rl(struct expression *expr, int implied, int *recurse_cn
 	if (sym_name_is("__builtin_choose_expr", expr->fn))
 		return handle__builtin_choose_expr(expr, implied, recurse_cnt, res, res_sval);
 
-	if (sym_name_is("__builtin_expect", expr->fn) ||
-	    sym_name_is("__builtin_bswap16", expr->fn) ||
+	if (sym_name_is("__builtin_bswap16", expr->fn) ||
 	    sym_name_is("__builtin_bswap32", expr->fn) ||
-	    sym_name_is("__builtin_bswap64", expr->fn)) {
+	    sym_name_is("__builtin_bswap64", expr->fn))
+		return handle_bswap(expr, implied, recurse_cnt, res, res_sval);
+
+	if (sym_name_is("__builtin_expect", expr->fn)) {
 		struct expression *arg;
 
 		arg = get_argument_from_call_expr(expr->args, 0);

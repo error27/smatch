@@ -1422,7 +1422,9 @@ void register_kernel_user_data(int id)
 	select_return_states_hook(USER_DATA, &returns_param_user_data);
 	select_return_states_hook(USER_DATA_SET, &returns_param_user_data_set);
 
-	/* We does __builtin_bswapXX not work? */
+	add_function_assign_hook("__builtin_bswap64", &return_expr_user_data, NULL);
+	add_function_assign_hook("__builtin_bswap32", &return_expr_user_data, NULL);
+	add_function_assign_hook("__builtin_bswap16", &return_expr_user_data, NULL);
 	add_function_assign_hook("__swab64p", &return_expr_user_data, NULL);
 	add_function_assign_hook("__swab32p", &return_expr_user_data, NULL);
 	add_function_assign_hook("__swab16p", &return_expr_user_data, NULL);
