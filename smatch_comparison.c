@@ -781,6 +781,36 @@ static void reset_sm(struct sm_state *sm)
 	set_state(link_id, sm->name, sm->sym, &undefined);
 }
 
+/*
+ * Comparison states are named by variable name alone ("i vs n"), so a symbol
+ * which has gone out of scope leaves its comparisons behind for the next
+ * variable which happens to share its name.  A common case is consecutive
+ * "for (int i = 0; i < n; i++)" loops, where the first loop leaves "i == n"
+ * behind and the second loop's "i" picks it up.  When a variable is declared,
+ * reset the links of any other symbol with the same identifier.
+ */
+static void match_declaration(struct symbol *sym)
+{
+	struct state_list *slist = NULL;
+	struct sm_state *sm;
+
+	if (!sym->ident)
+		return;
+
+	FOR_EACH_MY_SM(link_id, __get_cur_stree(), sm) {
+		if (!sm->sym || sm->sym == sym || sm->sym->ident != sym->ident)
+			continue;
+		if (sm->state == &undefined)
+			continue;
+		add_ptr_list(&slist, sm);
+	} END_FOR_EACH_SM(sm);
+
+	FOR_EACH_PTR(slist, sm) {
+		reset_sm(sm);
+	} END_FOR_EACH_PTR(sm);
+	free_slist(&slist);
+}
+
 static bool match_add_sub_assign(struct sm_state *sm, struct expression *expr)
 {
 	struct range_list *rl;
@@ -2852,6 +2882,7 @@ void register_comparison_links(int id)
 	add_merge_hook(link_id, &merge_links);
 	add_modification_hook(link_id, &match_modify);
 	add_modification_hook_late(link_id, match_inc_dec);
+	add_hook(&match_declaration, DECLARATION_HOOK);
 
 	add_member_info_callback(link_id, struct_member_callback);
 }
