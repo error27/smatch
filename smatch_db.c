@@ -15,6 +15,7 @@
  * along with this program; if not, see http://www.gnu.org/copyleft/gpl.txt
  */
 
+#include <stdint.h>
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
@@ -32,6 +33,19 @@ int debug_db;
 static int my_id;
 
 static int return_id;
+
+/*
+ * The in-memory DB uses the address of an inlined call expression as the
+ * call_id.  On illumos amd64 user addresses are above 2^63, so printing
+ * them unsigned makes SQLite store the value as a REAL, which has only
+ * 53 bits of mantissa.  Calls up to 2k apart then get the same call_id and
+ * pick up each other's return states.  Print the address as a signed
+ * 64-bit value so SQLite keeps it as an exact INTEGER.
+ */
+static long long ptr_to_id(const void *p)
+{
+	return ((long long)(uintptr_t)p);
+}
 
 static void call_return_state_hooks(struct expression *expr);
 static void call_return_states_callbacks(const char *return_ranges, struct expression *expr);
@@ -286,7 +300,7 @@ static void set_fn_mtag(struct symbol *sym)
 void sql_insert_return_states(int return_id, const char *return_ranges,
 		int type, int param, const char *key, const char *value)
 {
-	unsigned long long id;
+	long long id;
 
 	if (in_ignored_macro())
 		return;
@@ -294,11 +308,11 @@ void sql_insert_return_states(int return_id, const char *return_ranges,
 	if (key && strlen(key) >= 80)
 		return;
 	if (__inline_fn)
-		id = (unsigned long)__inline_fn;
+		id = ptr_to_id(__inline_fn);
 	else
 		id = __fn_mtag;
 
-	sql_insert(return_states, "0x%llx, '%s', %llu, %d, '%s', %d, %d, %d, '%s', '%s'",
+	sql_insert(return_states, "0x%llx, '%s', %lld, %d, '%s', %d, %d, %d, '%s', '%s'",
 		   get_base_file_id(), get_function(), id, return_id,
 		   return_ranges, is_local(cur_func_sym), type, param, key, value);
 }
@@ -347,8 +361,8 @@ void sql_insert_caller_info(struct expression *call, int type,
 
 	if (__inline_call) {
 		mem_sql(NULL, NULL,
-			"insert into caller_info values (0x%llx, '%s', '%s', %lu, %d, %d, %d, '%s', '%s');",
-			get_base_file_id(), get_function(), fn, (unsigned long)call,
+			"insert into caller_info values (0x%llx, '%s', '%s', %lld, %d, %d, %d, '%s', '%s');",
+			get_base_file_id(), get_function(), fn, ptr_to_id(call),
 			is_static(call->fn), type, param, key, value);
 	}
 
@@ -378,25 +392,25 @@ void sql_insert_function_ptr(const char *fn, const char *struct_name)
 
 void sql_insert_return_implies(int type, int param, const char *key, const char *value)
 {
-	unsigned long long id;
+	long long id;
 
 	if (in_ignored_macro())
 		return;
 
 	if (__inline_fn)
-		id = (unsigned long)__inline_fn;
+		id = ptr_to_id(__inline_fn);
 	else
 		id = __fn_mtag;
 
-	sql_insert_or_ignore(return_implies, "0x%llx, '%s', %llu, %d, %d, %d, '%s', '%s'",
+	sql_insert_or_ignore(return_implies, "0x%llx, '%s', %lld, %d, %d, %d, '%s', '%s'",
 		get_base_file_id(), get_function(), id, fn_static(), type,
 		param, key, value);
 }
 
 void sql_insert_call_implies(int type, int param, const char *key, const char *value)
 {
-	sql_insert_or_ignore(call_implies, "0x%llx, '%s', %lu, %d, %d, %d, '%s', '%s'",
-		get_base_file_id(), get_function(), (unsigned long)__inline_fn,
+	sql_insert_or_ignore(call_implies, "0x%llx, '%s', %lld, %d, %d, %d, '%s', '%s'",
+		get_base_file_id(), get_function(), ptr_to_id(__inline_fn),
 		fn_static(), type, param, key, value);
 }
 
@@ -707,8 +721,8 @@ void sql_select_return_states(const char *cols, struct expression *call,
 
 	if (inlinable(fn)) {
 		mem_sql(callback, info,
-			"select %s from return_states where call_id = '%lu' order by return_id, type;",
-			cols, (unsigned long)call);
+			"select %s from return_states where call_id = '%lld' order by return_id, type;",
+			cols, ptr_to_id(call));
 		return;
 	}
 
@@ -755,8 +769,8 @@ void sql_select_implies(const char *cols, struct implies_info *info,
 {
 	if (info->type == RETURN_IMPLIES && inlinable(info->expr->fn)) {
 		mem_sql(callback, info,
-			"select %s from return_implies where call_id = '%lu';",
-			cols, (unsigned long)info->expr);
+			"select %s from return_implies where call_id = '%lld';",
+			cols, ptr_to_id(info->expr));
 		return;
 	}
 
@@ -793,8 +807,8 @@ static void sql_select_caller_info(struct select_caller_info_data *data,
 {
 	if (__inline_fn) {
 		mem_sql(caller_info_callback, data,
-			"select %s from caller_info where call_id = %lu;",
-			cols, (unsigned long)__inline_fn);
+			"select %s from caller_info where call_id = %lld;",
+			cols, ptr_to_id(__inline_fn));
 		return;
 	}
 
@@ -979,8 +993,8 @@ struct range_list *db_return_vals(struct expression *expr)
 	ret_info.return_range_list = NULL;
 	if (inlinable(expr->fn)) {
 		mem_sql(db_return_callback, &ret_info,
-			"select distinct return from return_states where call_id = '%lu';",
-			(unsigned long)expr);
+			"select distinct return from return_states where call_id = '%lld';",
+			ptr_to_id(expr));
 	} else {
 		run_sql(db_return_callback, &ret_info,
 			"select distinct return from return_states where %s;",
