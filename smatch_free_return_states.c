@@ -16,6 +16,7 @@
  * along with this program; if not, see http://www.gnu.org/copyleft/gpl.txt
  */
 
+#include <string.h>
 #include "smatch.h"
 #include "smatch_extra.h"
 #include "smatch_slist.h"
@@ -131,6 +132,19 @@ static void match_free_helper(struct expression *expr, const char *name, struct 
 	set_state(my_id, orig_name, orig_sym, state);
 }
 
+static void match_modify(struct sm_state *sm, struct expression *mod_expr)
+{
+	/*
+	 * free(p->x); p->x = new; and free(*pp); *pp = new; do not leave
+	 * the memory freed for the caller.  Reassigning a bare parameter
+	 * (free(p); p = NULL;) does not change what the caller passed in,
+	 * so only clear freed struct members and dereferenced parameters.
+	 */
+	if (!strstr(sm->name, "->") && sm->name[0] != '*')
+		return;
+	set_state(my_id, sm->name, sm->sym, &undefined);
+}
+
 static void match_free(struct expression *expr, const char *name, struct symbol *sym)
 {
 	match_free_helper(expr, name, sym, &freed);
@@ -147,6 +161,7 @@ void register_free_return_states(int id)
 
 	add_free_hook(match_free);
 	add_maybe_free_hook(match_maybe_free);
+	add_modification_hook(my_id, &match_modify);
 
 	add_return_info_callback(my_id, return_freed_callback);
 	add_unmatched_state_hook(my_id, &unmatched_state);
