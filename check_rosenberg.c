@@ -110,10 +110,12 @@ next:
 	if (prev_type && prev_type->type == SYM_BITFIELD)
 		return 0;
 	if (align % type->ctype.alignment) {
+		if (prev != NULL) {
 			sm_msg("%s: tmp='%s' align=%d ctype.align=%ld type='%s'", __func__,
-			       tmp->ident ? tmp->ident->name : "<unknown>",
-			       align, tmp->ctype.alignment,
-			       type_to_str(get_real_base_type(tmp)));
+			       prev->ident ? prev->ident->name : "<unknown>",
+			       align, prev->ctype.alignment,
+			       type_to_str(get_real_base_type(prev)));
+		}
 
 		print_holey_warning(expr, (prev && prev->ident) ? prev->ident->name : NULL);
 		return 1;
