@@ -1162,6 +1162,27 @@ static bool param_data_treat_untagged(const char *value)
 	return false;
 }
 
+/*
+ * A pointer parameter annotated __untagged, address_space(5) when the
+ * annotation was introduced.  Sparse keeps the address space on the
+ * pointer type, not on the parameter, and names a numeric address
+ * space "<asn:N>".
+ */
+static bool param_is_untagged(struct symbol *sym)
+{
+	struct symbol *type;
+	struct ident *as;
+
+	type = get_real_base_type(sym);
+	if (!type || type->type != SYM_PTR)
+		return false;
+	as = type->ctype.as;
+	if (!valid_as(as))
+		return false;
+	return (as == built_in_ident("<asn:5>") ||
+	    as == built_in_ident("__untagged"));
+}
+
 static void set_param_user_data(const char *name, struct symbol *sym, char *key, char *value)
 {
 	struct expression *expr;
@@ -1187,7 +1208,7 @@ static void set_param_user_data(const char *name, struct symbol *sym, char *key,
 	state = alloc_estate_rl(rl);
 	if (param_data_capped(value) || is_capped(expr))
 		estate_set_capped(state);
-	if (param_data_treat_untagged(value) || sym->ctype.as == 5)
+	if (param_data_treat_untagged(value) || param_is_untagged(sym))
 		estate_set_treat_untagged(state);
 	set_state(my_id, fullname, sym, state);
 }
