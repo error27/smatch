@@ -21,6 +21,25 @@
 
 static int my_id;
 
+/*
+ * The stored size is the range the size had at allocation time:
+ * "buf = kmem_alloc(len); ... if (len == 8) *(uint64_t *)buf = x;"
+ * Check what the size variable is now.
+ */
+static bool size_var_big_enough(struct expression *ptr, int cast_size)
+{
+	struct expression *size;
+	struct range_list *rl;
+	int limit_type;
+
+	size = get_size_variable(ptr, &limit_type);
+	if (!size || limit_type != BYTE_COUNT)
+		return false;
+	if (!get_implied_rl(size, &rl))
+		return false;
+	return sval_cmp_val(rl_min(rl), cast_size) >= 0;
+}
+
 static struct symbol *get_cast_type(struct expression *expr)
 {
 	if (!expr || expr->type != EXPR_PREOP || expr->op != '*')
@@ -48,6 +67,8 @@ static void match_overflow(struct expression *expr)
 	if (data_size <= 0)
 		return;
 	if (data_size >= cast_size)
+		return;
+	if (size_var_big_enough(ptr, cast_size))
 		return;
 	sm_warning("potential memory corrupting cast %d vs %d bytes",
 	       cast_size, data_size);
