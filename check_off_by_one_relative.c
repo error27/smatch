@@ -27,6 +27,31 @@
 
 static int my_id;
 
+/*
+ * "end = &array[size]" and "p < &array[size]" are fine; only passing the
+ * address to a function, which might write to it, is suspicious.
+ */
+static bool is_end_pointer(struct expression *expr)
+{
+	struct expression *parent;
+
+	if (!getting_address(expr))
+		return false;
+
+	parent = expr_get_parent_expr(expr);
+	while (parent && !(parent->type == EXPR_PREOP && parent->op == '&'))
+		parent = expr_get_parent_expr(parent);
+	if (!parent)
+		return false;
+
+	parent = expr_get_parent_expr(parent);
+	while (parent && parent->type == EXPR_CAST)
+		parent = expr_get_parent_expr(parent);
+	if (parent && parent->type == EXPR_CALL)
+		return false;
+	return true;
+}
+
 static void array_check(struct expression *expr)
 {
 	struct expression *array;
@@ -45,6 +70,8 @@ static void array_check(struct expression *expr)
 		return;
 	offset = get_array_offset(expr);
 	if (!possible_comparison(size, SPECIAL_EQUAL, offset))
+		return;
+	if (is_end_pointer(expr))
 		return;
 
 	if (buf_comparison_index_ok(expr))
