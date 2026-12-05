@@ -458,9 +458,23 @@ int last_member_is_resizable(struct symbol *sym)
 	return 1;
 }
 
+static bool is_resizable_array(struct symbol *type)
+{
+	sval_t sval;
+
+	if (!type || type->type != SYM_ARRAY)
+		return false;
+	if (!type->array_size)
+		return true;
+	if (!get_implied_value(type->array_size, &sval))
+		return false;
+	return sval.value == 0 || sval.value == 1;
+}
+
 static struct range_list *get_stored_size_end_struct_bytes(struct expression *expr)
 {
 	struct symbol *sym;
+	bool union_member = false;
 	struct symbol *base_sym;
 	struct smatch_state *state;
 	sval_t base_size = {
@@ -472,6 +486,24 @@ static struct range_list *get_stored_size_end_struct_bytes(struct expression *ex
 
 	if (expr->type == EXPR_PREOP && expr->op == '&')
 		expr = strip_parens(expr->unop);
+
+	/*
+	 * "p->u.buf" where "u" is a union at the end of the struct and
+	 * "buf" is a resizable array: use the union as the trailing member.
+	 */
+	if (expr->type == EXPR_DEREF && expr->deref) {
+		struct expression *inner = strip_parens(expr->deref);
+		struct symbol *utype;
+
+		utype = get_type(inner);
+		if (inner->type == EXPR_DEREF && utype &&
+		    utype->type == SYM_UNION) {
+			if (!is_resizable_array(get_type(expr)))
+				return NULL;
+			expr = inner;
+			union_member = true;
+		}
+	}
 
 	sym = expr_to_sym(expr);
 	if (!sym || !sym->ident)
@@ -490,7 +522,7 @@ static struct range_list *get_stored_size_end_struct_bytes(struct expression *ex
 
 	if (!is_last_member_of_struct(base_sym, expr->member))
 		return NULL;
-	if (!last_member_is_resizable(base_sym))
+	if (!union_member && !last_member_is_resizable(base_sym))
 		return NULL;
 
 	state = get_state(my_size_id, sym->ident->name, sym);
