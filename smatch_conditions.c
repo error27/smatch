@@ -789,6 +789,27 @@ int __handle_condition_assigns(struct expression *expr)
 	return 1;
 }
 
+/*
+ * "x = (short)(cond ? a : b);" strip_expr() removes the cast, so the fake
+ * assignments for each branch need it put back.
+ */
+static struct expression *add_select_casts(struct expression *orig,
+					   struct expression *val)
+{
+	struct symbol *types[8];
+	int n = 0;
+
+	orig = strip_parens(orig);
+	while (orig && n < ARRAY_SIZE(types) &&
+	       (orig->type == EXPR_CAST || orig->type == EXPR_FORCE_CAST)) {
+		types[n++] = orig->cast_type;
+		orig = strip_parens(orig->cast_expression);
+	}
+	while (n > 0)
+		val = cast_expression(val, types[--n]);
+	return val;
+}
+
 static int is_select_assign(struct expression *expr)
 {
 	struct expression *right;
@@ -842,7 +863,8 @@ int __handle_select_assigns(struct expression *expr)
 		expr_set_parent_expr(fake_condition, right);
 		__save_pre_cond_states();
 		__split_whole_condition(fake_condition);
-		fake_assign = assign_expression(expr->left, expr->op, fake_condition->left);
+		fake_assign = assign_expression(expr->left, expr->op,
+		    add_select_casts(expr->right, fake_condition->left));
 		expr_set_parent_expr(fake_assign, right);
 		__split_expr(fake_assign);
 		__process_post_op_stack();
@@ -851,7 +873,8 @@ int __handle_select_assigns(struct expression *expr)
 	if (!is_false && right->cond_true) {
 		struct expression *fake_expr;
 
-		fake_expr = assign_expression(expr->left, expr->op, right->cond_true);
+		fake_expr = assign_expression(expr->left, expr->op,
+		    add_select_casts(expr->right, right->cond_true));
 		expr_set_parent_expr(fake_expr, expr);
 		__split_expr(fake_expr);
 		__process_post_op_stack();
@@ -867,7 +890,8 @@ int __handle_select_assigns(struct expression *expr)
 		struct expression *fake_expr;
 
 		__use_false_states();
-		fake_expr = assign_expression(expr->left, expr->op, right->cond_false);
+		fake_expr = assign_expression(expr->left, expr->op,
+		    add_select_casts(expr->right, right->cond_false));
 		expr_set_parent_expr(fake_expr, expr);
 		__split_expr(fake_expr);
 		__process_post_op_stack();
