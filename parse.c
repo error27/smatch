@@ -1089,6 +1089,8 @@ static struct token *typeof_specifier_helper(struct token *token, struct symbol 
 		if (!typeof_sym->initializer) {
 			sparse_error(token->pos, "expected expression after the '(' token");
 			typeof_sym = &bad_ctype;
+		} else if (qual) {
+			ctx->typeof_expr = 1;
 		}
 		ctx->ctype.base_type = typeof_sym;
 	}
@@ -1221,6 +1223,8 @@ static struct token *attribute_address_space(struct token *token, struct symbol 
 		if (expr->type != EXPR_VALUE)
 			goto invalid;
 		as = numerical_address_space(expr->value);
+		if (Waddress_space && !expr->value)
+			ctx->default_as = 1;
 		break;
 	case TOKEN_IDENT:
 		next = token->next;
@@ -1629,6 +1633,10 @@ static struct token *declaration_specifiers(struct token *token, struct decl_sta
 			base = types[class][rank];
 		ctx->ctype.base_type = base;
 	}
+
+	/* Only override a fresh typeof(expr), never a shared typedef. */
+	if (ctx->typeof_expr && ctx->default_as)
+		ctx->ctype.base_type->typeof_default_as = 1;
 
 	if (ctx->ctype.modifiers & MOD_BITWISE) {
 		struct symbol *type;

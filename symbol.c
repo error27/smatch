@@ -570,7 +570,7 @@ static struct symbol *examine_typeof_helper(struct symbol *sym, bool qual)
 	sym->type = SYM_NODE;
 	sym->ctype.modifiers = mod;
 	sym->ctype.base_type = base;
-	if (qual)
+	if (qual && !sym->typeof_default_as)
 		sym->ctype.as = as;
 	return examine_node_type(sym);
 }
