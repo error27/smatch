@@ -112,6 +112,8 @@ struct decl_state {
 	unsigned long f_modifiers;		// function attributes
 	unsigned long storage_class;
 	unsigned char prefer_abstract;
+	unsigned char typeof_expr;
+	unsigned char default_as;
 	unsigned char autotype;
 	unsigned char forced;
 	unsigned char packed;
@@ -193,6 +195,7 @@ struct symbol {
 					string:1,
 					designated_init:1,
 					forced_arg:1,
+					typeof_default_as:1,
 					accessed:1,
 					builtin:1,
 					torename:1,
